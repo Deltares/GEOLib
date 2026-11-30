@@ -19,12 +19,15 @@ Running the source code
 -----------------------
 
 If you want to make changes to GEOLib you can run the source code from GitHub directly on your local machine, 
-please follow the instructions below on how to set up your development environment using Pixi.
+please follow the instructions below on how to set up your development environment using pip or Pixi.
 
 You do not need to follow these instructions if you want to use the GEOLib package in your project.
 
+Pixi
+----
+
 Requirements
-------------
+~~~~~~~~~~~~
 
 To install the required dependencies to run GEOLib code, use `Pixi <https://pixi.sh>`_:
 
@@ -36,7 +39,7 @@ This will create a reproducible development environment with all dependencies.
 
 
 Testing & Development
----------------------
+~~~~~~~~~~~~~~~~~~~~~
 
 Make sure all dependencies are installed:
 
@@ -63,6 +66,30 @@ Running standard linters:
     $ pixi run isort .
     $ pixi run black .
 
+
+Pip
+----
+
+Requirements
+~~~~~~~~~~~~
+
+To install the required dependencies to run GEOLib code, you can use pip:
+
+.. code-block:: bash
+
+    $ pip install -e .
+
+This will create a reproducible development environment with all dependencies.
+
+
+Testing & Development
+~~~~~~~~~~~~~~~~~~~~~
+
+Make sure all dependencies are installed. From the root of the repository, run:
+
+.. code-block:: bash
+
+    $ pip install -e .[testing]
 
 Documentation
 -------------
