@@ -15,6 +15,19 @@ Install GEOLib with:
 Configure your environment using the instructions on our `Setup <https://deltares.github.io/GEOLib/latest/user/setup.html>`_ page.
 You may get the console executables from the Deltares download portal, or in the case of the D-GEO Suite, you may copy the contents of the installation 'bin' directory to your console folder.
 
+Examples and tutorials
+-----------------------
+
+Examples are available from https://github.com/Deltares/GEOLib/tree/master/examples.
+
+For running Jupyter notebook examples you need either jupyter or ipykernel + an IDE with a Jupyter extension, e.g.
+`Visual Studio code <https://code.visualstudio.com/docs/datascience/jupyter-notebooks>`_ or `PyCharm <https://www.jetbrains.com/help/pycharm/jupyter-notebook-support.html>`_.
+
+.. code-block:: bash
+
+    $ pip install ipykernel  # or jupyter
+
+
 Running the source code
 -----------------------
 
