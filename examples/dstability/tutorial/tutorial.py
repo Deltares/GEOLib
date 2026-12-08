@@ -92,6 +92,7 @@ dm.set_model(
 )
 
 from geolib.soils.soil import Soil
+from geolib.models.dstability.internal import PersistableSoilVisualization, PersistableShadingTypeEnum
 
 # add soil
 soil = Soil()
@@ -102,6 +103,11 @@ soil.soil_weight_parameters.unsaturated_weight.mean = 10.2
 soil.mohr_coulomb_parameters.cohesion.mean = 0.5
 soil.mohr_coulomb_parameters.friction_angle.mean = 15.0
 soil_peat_id = dm.add_soil(soil)
+
+# add color and shading
+dm.datastructure.soilvisualizations.SoilVisualizations.append(
+    PersistableSoilVisualization(SoilId=soil_peat_id, Color='#AA3399',
+        PersistableShadingType=PersistableShadingTypeEnum['HORIZONTAL_B'],))
 
 # add layers
 layer_1 = [
@@ -257,7 +263,10 @@ dm.add_state_line(
 
 from pathlib import Path
 
+# Save and inspect
 dm.serialize(Path("tutorial.stix"))
+
+fig, ax = dm.plot()
 
 dm.execute()
 

@@ -1118,7 +1118,8 @@ class DStabilityModel(BaseModel):
         for soil_visualization in soil_visualizations.SoilVisualizations:
             if soil_visualization.SoilId == soil_id:
                 return soil_visualization.Color
-        return "#000000"
+
+        return "#88888888"
 
     def _get_color_of_layer(
         self, layers_collection: SoilLayerCollection, layer: PersistableLayer
@@ -1135,6 +1136,10 @@ class DStabilityModel(BaseModel):
         return color.replace("#80", "#")
 
     def plot(self, scenario_index: int | None = None, stage_index: int | None = None):
+
+        scenario_index = self.get_scenario_index(scenario_index)
+        stage_index = self.get_stage_index(stage_index)
+
         geometry = self._get_geometry(scenario_index, stage_index)
         layers_collection = self._get_soil_layers(scenario_index, stage_index)
         fig, ax = plt.subplots()
@@ -1146,6 +1151,10 @@ class DStabilityModel(BaseModel):
             # get color of layer
             color = self._get_color_of_layer(layers_collection, layer)
             # create a polygon
-            ax.fill(x, y, color=color)
-        plt.axis("off")
+            ax.fill(x, y, color=color, edgecolor='#222222', label=layer.Label)
+        ax.grid(linestyle=':')
+        ax.legend()
+
+        ax.set_title(self.scenarios[scenario_index].Label + ":" +
+                     self.scenarios[scenario_index].Stages[stage_index].Label)
         return fig, ax
