@@ -1,9 +1,9 @@
 import pytest
-from pydantic_core._pydantic_core import ValidationError
-
 from geolib.geometry.one import Point
 from geolib.models.dstability.dstability_model import DStabilityModel
 from geolib.models.dstability.internal import (
+    Loads,
+    PersistableEarthquake,
     PersistableLayerLoad,
     PersistableLineLoad,
     PersistableSoilLayer,
@@ -12,10 +12,12 @@ from geolib.models.dstability.internal import (
 )
 from geolib.models.dstability.loads import (
     Consolidation,
+    Earthquake,
     LineLoad,
     TreeLoad,
     UniformLoad,
 )
+from pydantic_core._pydantic_core import ValidationError
 
 
 @pytest.fixture
@@ -303,6 +305,22 @@ class TestLineLoad:
 
 
 class TestDStabilityModelAddLoad:
+    @pytest.mark.unittest
+    def test_add_earthquake_load(self):
+        loads = Loads()
+        earthquake = Earthquake(
+            label="eq",
+            horizontal_factor=0.15,
+            vertical_factor=0.07,
+            free_water_factor=0.0,
+            is_enabled=True,
+        )
+
+        result = loads.add_load(earthquake, [])
+
+        assert isinstance(result, PersistableEarthquake)
+        assert loads.Earthquake is result
+
     @pytest.mark.unittest
     def test_add_invalid_load_raises_value_error(self):
         dstability_model = DStabilityModel()
