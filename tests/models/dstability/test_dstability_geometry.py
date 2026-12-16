@@ -213,37 +213,40 @@ class TestDStabilityGeometry:
     def test_dstability_add_layer_overwrite(self):
         r"""
 
-        O--------------------------------O
-        | third    o..........o          |
-        |          : first =  :          |
-        |          : second   :          |
-        |          o..........o          |
-        O--------------------------------O
+        O------------------------------------------O
+        | fourth  o..........o..........o          |
+        |         : first =  : third    :          |
+        |         : second   :          :          |
+        |         o..........o..........o          |
+        O------------------------------------------O
 
          """
-
 
         dm = DStabilityModel()
 
         points = [Point(x=25, z=-10),  Point(x=25, z=10), # a 2nd layer not connected to the first
-                  Point(x=75, z=10),   Point(x=75, z=-10)]
+                  Point(x=50, z=10),   Point(x=50, z=-10)]
         layer_id1 = dm.add_layer(points, 'Sand', label='first')
 
-        # overwrite with exactly same layer: old layer should dissappear
-        points = [Point(x=25, z=-10),  Point(x=25, z=10),
-                  Point(x=75, z=10),   Point(x=75, z=-10)]
+        # overwrite with exactly same layer: old layer should disappear
         layer_id2 = dm.add_layer(points, 'Sand', label='second')
         assert len(layer_id2) == 2
         assert layer_id2[1] < 0
         assert dm.get_layer_values_by_id(layer_id2[0])[1].Label=='second'
 
-        # overwrite with a bigger one: old layer should dissappear
+        # add adjacent layer
+        points = [Point(x=50, z=-10),  Point(x=50, z=10), # a 2nd layer not connected to the first
+                  Point(x=75, z=10),   Point(x=75, z=-10)]
+        layer_id3 = dm.add_layer(points, 'Sand', label='first')        
+
+        # overwrite 2 layers with a bigger one: both old layers should be removed
         points = [Point(x=0, z=-20),  Point(x=0, z=20),
                   Point(x=100, z=20),   Point(x=100, z=-20)]
-        layer_id3 = dm.add_layer(points, 'Sand', label='third')
-        assert len(layer_id3) == 2
-        assert layer_id3[1] < 0
-        assert dm.get_layer_values_by_id(layer_id3[0])[1].Label=='third'
+        layer_id4 = dm.add_layer(points, 'Sand', label='fourth')
+        assert len(layer_id4) == 3
+        assert layer_id4[1] < 0
+        assert layer_id4[2] < 0
+        assert dm.get_layer_values_by_id(layer_id4[0])[1].Label=='fourth'
 
         # dm.serialize('test_dstability_add_layer_overwrite.stix')
         # fig, ax = dm.plot()

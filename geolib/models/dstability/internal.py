@@ -623,7 +623,7 @@ class SoilLayerCollection(DStabilitySubStructure):
     def remove_soillayer(self, layer_id: int) -> None:
         for layer in self.SoilLayers:
             if layer.LayerId==layer_id:
-                logging.info(f"removed layer {layer.LayerId} {type(layer.LayerId)}")
+                logging.info(f"removed soil layer {layer.LayerId}")
                 self.SoilLayers.remove(layer)
         return None
 

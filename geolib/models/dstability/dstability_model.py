@@ -535,8 +535,9 @@ class DStabilityModel(BaseModel):
             stage_index (int | None): stage to add to, defaults to the current stage
 
         Returns:
-            str: id of the added layer. List[str] in case the new layer splits previous layer(s).
-                 Negative for layers that have been removed in case of 100% overlap.
+            int: id of the added layer or list[int] in case the new layer affects other layers:
+            splitting or overwriting of existing layer(s). Ids are negative for existing layers
+            that have been removed due to 100%+ overlap.
         """
 
         if len(points) <= 3:
@@ -573,15 +574,16 @@ class DStabilityModel(BaseModel):
         soil = self.soils.get_soil(soil_code)
         soil_layers.add_soillayer(layer_id=new_layer.Id, soil_id=soil.Id)
 
-        if isinstance(new_layer_Ids, int) and new_layer_Ids < 0:
-            # in case of 100% overlap, remove previous layer
-            soil_layers.remove_soillayer(str(abs(new_layer_Ids)))
-            return [int(new_layer.Id), new_layer_Ids]
-        elif len(new_layer_Ids) > 0:
-             # in case the new layer splits pre-existing layers
+        # in case the new layer splits/removes pre-existing layers
+        if len(new_layer_Ids) > 0:
+            for new_layer_Id in new_layer_Ids:
+                if new_layer_Id  < 0:
+                    layer = [layer for layer in geometry.Layers if layer.Id==str(abs(new_layer_Id))]
+                    geometry.Layers.remove(layer[0])
+                    soil_layers.remove_soillayer(str(abs(new_layer_Id)))
             return [int(new_layer.Id)] + new_layer_Ids
         else:
-            # in somple case of 1 new layer            
+            # in simple case of 1 new layer            
             return int(new_layer.Id)
 
     def make_points_valid(self, points: list[Point]) -> list[PersistablePoint]:
@@ -668,6 +670,10 @@ class DStabilityModel(BaseModel):
         replaces the lines of that layer (and thus may split the layer)."
         [User manual 2025.01, June 2025, p27].
 
+        Returns:
+            list[str]: id of the added layer. In case the new layer affects other layers
+            (splitting or overwriting) also the ids of added or removed layers. Ids have a 
+            "-"prefix for layers that should be removed due to 100%+ overlap.   
         """
 
         current_layers.append(new_layer)
@@ -676,25 +682,24 @@ class DStabilityModel(BaseModel):
         new_layer_Ids = []
 
         # Check if the new layer intersects with any of the existing layers
-        for layer in current_layers:
+        for _, layer in enumerate(current_layers):
 
             if layer != new_layer:
 
                 p1 = self.to_shapely_polygon(layer.Points)
 
-                if p2.covers(p1):
-                    # remove old layer. NB, also remove soillayer !
-                    current_layers.remove(layer)
-                    return -1 * int(layer.Id)
-
                 # https://pythongis.org/part2/chapter-06/nb/05-spatial-queries.html
+                covers = p2.covers(p1)
                 intersects = p1.exterior.intersects(p2.exterior)
                 crosses = p1.exterior.crosses(p2.exterior)
                 overlaps = p1.overlaps(p2)
                 contains = p1.contains(p2)
-                logging.info(f'{p1.geom_type} {p2.geom_type} intersects:{intersects} crosses:{crosses} overlaps:{overlaps} contains:{contains}')
 
-                if intersects and (crosses or overlaps or contains):
+                if covers: # register id as negative to enlist for removal
+                    new_layer_Ids.append(-1 * int(layer.Id))
+                    logging.info(f'layers enlisted for removal: {new_layer_Ids}')
+
+                elif intersects and (crosses or overlaps or contains):
 
                     # Keep full new_layer and remove any overlap from existing layer                 
 
