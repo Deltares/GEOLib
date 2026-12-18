@@ -801,8 +801,8 @@ class DStabilityModel(BaseModel):
             ax.set_title(msg)
             ax.grid()
             ax.legend()
-            logging.ERROR(msg)
-            logging.ERROR(shapely_object.geoms)
+            logging.error(msg)
+            logging.error(shapely_object.geoms)
             raise ValueError(msg)
 
         persistable_points = [PersistablePoint(X=p[0], Z=p[1]) for p in list(coords)]
