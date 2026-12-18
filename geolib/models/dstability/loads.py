@@ -4,14 +4,14 @@ This module handles the four types of loads in DStability.
 
 import abc
 
+from geolib.models import BaseDataClass
 from pydantic import Field, model_validator
 from typing_extensions import Annotated
-
-from geolib.models import BaseDataClass
 
 from ...geometry.one import Point
 from .internal import (
     PersistableConsolidation,
+    PersistableEarthquake,
     PersistableLineLoad,
     PersistablePoint,
     PersistableTree,
@@ -107,3 +107,13 @@ class Earthquake(DStabilityLoad):
     horizontal_factor: float
     vertical_factor: float
     free_water_factor: float
+    is_enabled: bool
+
+    def to_internal_datastructure(self) -> PersistableEarthquake:
+        return PersistableEarthquake(
+            Label=self.label,
+            HorizontalFactor=self.horizontal_factor,
+            VerticalFactor=self.vertical_factor,
+            FreeWaterFactor=self.free_water_factor,
+            IsEnabled=self.is_enabled,
+        )

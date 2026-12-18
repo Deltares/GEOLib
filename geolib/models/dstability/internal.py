@@ -8,14 +8,13 @@ from enum import Enum
 from itertools import chain
 from math import isfinite
 
-from pydantic import Field, ValidationError, field_validator, model_validator
-from typing_extensions import Annotated
-
 from geolib import __version__ as version
 from geolib.geometry import Point
 from geolib.models.base_model_structure import BaseModelStructure
 from geolib.models.serializers import FormattedDate
 from geolib.soils import Soil
+from pydantic import Field, ValidationError, field_validator, model_validator
+from typing_extensions import Annotated
 
 from .dstability_validator import DStabilityValidator
 from .utils import children
@@ -1386,6 +1385,7 @@ class Loads(DStabilitySubStructure):
         | PersistableLineLoad
         | PersistableLayerLoad
         | PersistableTree
+        | PersistableEarthquake
     ):
         internal_datastructure = load.to_internal_datastructure()
 
@@ -1398,7 +1398,7 @@ class Loads(DStabilitySubStructure):
         target = load.__class__.__name__
         if target == "Earthquake":
             setattr(self, target, internal_datastructure)
-        if target == "TreeLoad":
+        elif target == "TreeLoad":
             getattr(self, "Trees").append(internal_datastructure)
         else:
             target += "s"
