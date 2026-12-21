@@ -357,15 +357,18 @@ class TestDStabilityGeometry:
 
         expected_polygon_coords = {}
 
-        # the base has bene split into 4 polygons
+        # the base has been split into 4 polygons
         expected_polygon_coords['base1'] = ((-50.0,-10.0),(-50.0,0.0),(-35.0,0.0),(-30.0,0.0),(-25.0,0.0),(-25.0,-3.0),(-20.0,-3.0),(-20.0,0.0),(-15.0,0.0),(-15.0,-6.0),(-10.0,-6.0),(-10.0,0.0),(5.0,0.0),(5.0,-10.0),)
         expected_polygon_coords['base2'] = ((10.0,-10.0),(10.0,0.0),(15.0,0.0),(15.0,-10.0))
         expected_polygon_coords['base3t'] = ((20.0,-2.0),(20.0,0.0),(25.0,0.0),(25.0,-2.0))
         expected_polygon_coords['base3b'] = ((20.0,-10.0),(20.0,-8),(25.0,-8),(25.0,-10.0))
         expected_polygon_coords['base4'] =  ((30.0,-10.0),(30.0,0.0),(50.0,0.0),(50.0,-10.0))
+
+        # redefine final tompouce: it has now extra connection points
+        expected_polygon_coords['tompouce'] =  (( 15, -2),( 20,-2),( 25,-2),( 30, -2),(30,-8),(25,-8),(20,-8),(15,-8))
         
-        # the newly added layers should be present added AS-IS
-        newlayers = ['touchon', 'pressedin', 'touchin','lense', 'cover', 'cover1pt', 'cover1pb', 'cover2pt', 'cover2pb', 'tompouce']
+        # these newly added layers should be present added AS-IS: they have no extra connection points
+        newlayers = ['touchon', 'pressedin', 'touchin', 'lense', 'cover', 'cover1pt', 'cover1pb', 'cover2pt', 'cover2pb']
         for newlayer in newlayers:
             expected_polygon_coords[newlayer] = tuple([(p.x,p.z) for p in INPUT[newlayer]])
         
@@ -382,6 +385,7 @@ class TestDStabilityGeometry:
             for key in expected_polygon_coords.keys():
                 checks.append(dm.to_shapely_polygon(layer.Points).equals(Polygon(expected_polygon_coords[key])))
             assert any(checks)
+
 
     @pytest.mark.unittest
     def test_make_valid(self):
