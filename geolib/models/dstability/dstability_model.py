@@ -541,8 +541,8 @@ class DStabilityModel(BaseModel):
             that have been removed due to 100%+ overlap.
         """
 
-        if len(points) <= 3:
-            raise ValueError(f'Lenght of points = {len(points)} <= 3')
+        if len(points) < 3:
+            raise ValueError(f'Lenght of points = {len(points)} < 3')
 
         scenario_index = self.get_scenario_index(scenario_index)
         stage_index = self.get_stage_index(stage_index)

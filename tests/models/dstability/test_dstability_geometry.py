@@ -41,6 +41,29 @@ class TestDStabilityGeometry:
         assert len(dstability_model.datastructure.soillayers[0].SoilLayers) == 1
 
     @pytest.mark.unittest
+    def test_dstability_add_layer_2points_raises(self):
+        dstability_model = DStabilityModel()
+        points = [
+            Point(x=-20.0, z=2.0),
+            Point(x=50.0, z=2.0)        ]
+
+        with pytest.raises(ValueError):
+            _ = dstability_model.add_layer(points=points, soil_code="Peat")
+
+    @pytest.mark.unittest
+    def test_dstability_add_layer_3points(self):
+        dstability_model = DStabilityModel()
+        points = [
+            Point(x=-20.0, z=2.0),
+            Point(x=50.0, z=2.0),
+            Point(x=50.0, z=-5.0),
+        ]
+
+        _ = dstability_model.add_soil(Soil(code="Peat"))
+        dstability_model.add_layer(points=points, soil_code="Peat")
+        assert len(dstability_model.datastructure.soillayers[0].SoilLayers) == 1
+
+    @pytest.mark.unittest
     @pytest.mark.parametrize(
         "file_path", [pytest.param("dstability/example_1.stix", id="Input Structure")]
     )
