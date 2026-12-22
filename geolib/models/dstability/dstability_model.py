@@ -9,8 +9,8 @@ import matplotlib.pyplot as plt
 from pydantic import DirectoryPath, FilePath
 from shapely.geometry import LineString, Polygon, LineString
 from shapely.ops import polygonize
-from shapely.ops import polygonize
-from shapely import make_valid   # not: from shapely.validation import make_valid
+from shapely import make_valid, set_precision # not: from shapely.validation import make_valid
+from shapely import dwithin
 
 from geolib.geometry import Point
 from geolib.models import BaseModel
@@ -44,6 +44,9 @@ from .loads import Consolidation, DStabilityLoad
 from .reinforcements import DStabilityReinforcement
 from .serializer import DStabilityInputSerializer, DStabilityInputZipSerializer
 from .states import DStabilityStateLinePoint, DStabilityStatePoint
+
+
+PRECISION = 1e-2 # Seems to be set to 1cm in D-Stability 2026.01.
 
 
 logger = logging.getLogger(__name__)
@@ -597,27 +600,27 @@ class DStabilityModel(BaseModel):
         NB Does not handle D-Settlement barbell-shaped polygons: these have to be splitted upfront.
         """
 
-        valid_points =  make_valid(self.to_shapely_polygon(points), method='structure')
+        valid_points = set_precision(
+            make_valid(self.to_shapely_polygon(points), method='structure'), PRECISION)
         
         return self.to_dstability_points(valid_points)
 
     def connect_layers(self, layer1: PersistableLayer, layer2: PersistableLayer,
-                       ) -> tuple[LineString, LineString]:
+                       precision: float = PRECISION) -> tuple[LineString, LineString]:
         """Connects two polygons by adding the joint points on both polygon exteriors.
            Returns the two new polygons."""
 
-        linestring1 = self.to_shapely_polygon(layer1.Points)
-        linestring2 = self.to_shapely_polygon(layer2.Points)
+        poly1 = self.to_shapely_polygon(layer1.Points)
+        poly2 = self.to_shapely_polygon(layer2.Points)
 
         # Create a union of the two polygons and polygonize it creating two connected polygons
-        union = linestring1.boundary.union(linestring2.boundary)
-        result = [geom for geom in polygonize(union)]
+        union = poly1.boundary.union(poly2.boundary, grid_size = precision)
+        result = list(polygonize(union))
 
-        # If the result has two polygons, we return them, otherwise we return the original polygons
-        if len(result) == 2:
-            return result[0].exterior, result[1].exterior
-        else:
-            return linestring1, linestring2
+        # polygonize doesn't keep the input order, so match each piece to its layer
+        new1 = next(g for g in result if poly1.contains(g.representative_point()))
+        new2 = next(g for g in result if poly2.contains(g.representative_point()))
+        return new1, new2
 
     def get_layer_by_id(self, Id:str,
         scenario_index: int | None = None,
@@ -753,9 +756,7 @@ class DStabilityModel(BaseModel):
 
                 p1 = self.to_shapely_polygon(layer.Points)
 
-                intersects = p1.exterior.intersects(p2.exterior)
-
-                if intersects:
+                if dwithin(p1, p2, PRECISION):
             
                     # If it does, connect the layers
                     linestring1, linestring2 = self.connect_layers(layer, new_layer)
