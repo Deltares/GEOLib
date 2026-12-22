@@ -7,6 +7,7 @@ from datetime import date, datetime
 from enum import Enum
 from itertools import chain
 from math import isfinite
+import logging
 
 from geolib import __version__ as version
 from geolib.geometry import Point
@@ -18,6 +19,9 @@ from typing_extensions import Annotated
 
 from .dstability_validator import DStabilityValidator
 from .utils import children
+
+
+logger = logging.getLogger(__name__)
 
 
 class DStabilityBaseModelStructure(BaseModelStructure):
@@ -614,6 +618,13 @@ class SoilLayerCollection(DStabilitySubStructure):
         psl = PersistableSoilLayer(LayerId=layer_id, SoilId=soil_id)
         self.SoilLayers.append(psl)
         return psl
+
+    def remove_soillayer(self, layer_id: int) -> None:
+        for layer in self.SoilLayers:
+            if layer.LayerId==layer_id:
+                logging.info(f"removed soil layer {layer.LayerId}")
+                self.SoilLayers.remove(layer)
+        return None
 
     def get_ids(self, exclude_soil_layer_id: int | None) -> set[str]:
         if exclude_soil_layer_id is not None:
@@ -1491,7 +1502,7 @@ class Geometry(DStabilitySubStructure):
 
     def add_layer(
         self, id: str, label: str, notes: str, points: list[Point]
-    ) -> PersistableLayer:
+    ) -> str:
         """
         Add a new layer to the model. Layers are expected;
         1. to contain at least 3 point (non closed polygons)
@@ -1515,7 +1526,7 @@ class Geometry(DStabilitySubStructure):
         )
 
         self.Layers.append(layer)
-        return layer
+        return str(layer)
 
 
 class PersistableElevation(DStabilityBaseModelStructure):
@@ -1686,7 +1697,7 @@ class PersistableTangentArea(DStabilityBaseModelStructure):
     Height: float | None = 0.0
     Label: str | None = ""
     Notes: str | None = ""
-    TopZ: float | str | None = None
+    TopZ: float | str | None = "NaN"
 
 
 class PersistableUpliftVanParticleSwarmSettings(DStabilityBaseModelStructure):

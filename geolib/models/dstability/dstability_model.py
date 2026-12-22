@@ -2,12 +2,15 @@ import abc
 from enum import Enum
 from pathlib import Path
 from typing import BinaryIO
+import logging
+import copy
 
 import matplotlib.pyplot as plt
 from pydantic import DirectoryPath, FilePath
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Polygon, LineString
 from shapely.ops import polygonize
-from shapely.validation import make_valid
+from shapely import make_valid, set_precision # not: from shapely.validation import make_valid
+from shapely import dwithin
 
 from geolib.geometry import Point
 from geolib.models import BaseModel
@@ -25,6 +28,7 @@ from .internal import (
     PersistableLayer,
     PersistablePoint,
     PersistableSoil,
+    PersistableSoilLayer,
     PersistableStateCorrelation,
     Scenario,
     SoilCollection,
@@ -40,6 +44,12 @@ from .loads import Consolidation, DStabilityLoad
 from .reinforcements import DStabilityReinforcement
 from .serializer import DStabilityInputSerializer, DStabilityInputZipSerializer
 from .states import DStabilityStateLinePoint, DStabilityStatePoint
+
+
+PRECISION = 1e-2 # Seems to be set to 1cm in D-Stability 2026.01.
+
+
+logger = logging.getLogger(__name__)
 
 
 class DStabilityCalculationType(Enum):
@@ -505,9 +515,20 @@ class DStabilityModel(BaseModel):
         notes: str = "",
         scenario_index: int | None = None,
         stage_index: int | None = None,
-    ) -> int:
+    ) -> int | list :
         """
-        Add a soil layer to the model
+        Adds a new layer to the list of layers. It connects the points
+        of the new layer to the existing layers, connects the soil and
+        handles intersections with pre-existing layers as per manual:
+        "Be aware that drawing a shape through an existing layer 
+        replaces the lines of that layer (and thus may split the layer)."
+        [User manual 2025.01, June 2025, p27]
+
+        The points represent a non-closed polygon, including both the upper interface
+        and the lower interface. Use add_elevation(.., permanent=True) to add a top
+        layer using the upper interface only. If an elevation floats above the surface,
+        it will be connected (snapped) to the surface. In this case the layer wil
+        receive two extra points at the exact crosssections with the maaiveld.
 
         Args:
             points (list[Point]): list of Point classes, in clockwise order (non closed simple polygon)
@@ -518,8 +539,14 @@ class DStabilityModel(BaseModel):
             stage_index (int | None): stage to add to, defaults to the current stage
 
         Returns:
-            int: id of the added layer
+            int: id of the added layer or list[int] in case the new layer affects other layers:
+            splitting or overwriting of existing layer(s). Ids are negative for existing layers
+            that have been removed due to 100%+ overlap.
         """
+
+        if len(points) < 3:
+            raise ValueError(f'Lenght of points = {len(points)} < 3')
+
         scenario_index = self.get_scenario_index(scenario_index)
         stage_index = self.get_stage_index(stage_index)
 
@@ -544,83 +571,258 @@ class DStabilityModel(BaseModel):
         )
 
         # Add the layer to the geometry
-        self.add_layer_and_connect_points(geometry.Layers, new_layer)
+        new_layer_Ids = self.add_layer_and_connect_points(geometry.Layers, new_layer,
+                                          scenario_index, stage_index)
 
         # Add the connection between the layer and the soil to soillayers
         soil = self.soils.get_soil(soil_code)
         soil_layers.add_soillayer(layer_id=new_layer.Id, soil_id=soil.Id)
-        return int(new_layer.Id)
+
+        # in case the new layer splits/removes pre-existing layers
+        if len(new_layer_Ids) > 0:
+            for new_layer_Id in new_layer_Ids:
+                if new_layer_Id  < 0:
+                    layer = [layer for layer in geometry.Layers if layer.Id==str(abs(new_layer_Id))]
+                    geometry.Layers.remove(layer[0])
+                    soil_layers.remove_soillayer(str(abs(new_layer_Id)))
+            return [int(new_layer.Id)] + new_layer_Ids
+        else:
+            # in simple case of 1 new layer            
+            return int(new_layer.Id)
 
     def make_points_valid(self, points: list[Point]) -> list[PersistablePoint]:
-        valid_points = make_valid(self.geolib_points_to_shapely_polygon(points))
+        """
+        Applies standard Shapely consistency checks.
+
+        It removes dangling D-Settlement LineStrings that have zero thickness: "The specified line pieces must
+        form a continuous line along the full horizontal width of the model. .. The most comfmon cause 
+        of invalid (poly)lines is that they are not part of a continuous polyline running from limit to limit."
+        NB Does not handle D-Settlement barbell-shaped polygons: these have to be splitted upfront.
+        """
+
+        valid_points = set_precision(
+            make_valid(self.to_shapely_polygon(points), method='structure'), PRECISION)
+        
         return self.to_dstability_points(valid_points)
 
-    def connect_layers(self, layer1: PersistableLayer, layer2: PersistableLayer):
-        """Connects two polygons by adding a the missing points on the polygon edges. Returns the two new polygons."""
-        linestring1 = self.to_shapely_linestring(layer1.Points)
-        linestring2 = self.to_shapely_linestring(layer2.Points)
+    def connect_layers(self, layer1: PersistableLayer, layer2: PersistableLayer,
+                       precision: float = PRECISION) -> tuple[LineString, LineString]:
+        """Connects two polygons by adding the joint points on both polygon exteriors.
+           Returns the two new polygons."""
+
+        poly1 = self.to_shapely_polygon(layer1.Points)
+        poly2 = self.to_shapely_polygon(layer2.Points)
 
         # Create a union of the two polygons and polygonize it creating two connected polygons
-        union = linestring1.union(linestring2)
-        result = [geom for geom in polygonize(union)]
+        union = poly1.boundary.union(poly2.boundary, grid_size = precision)
+        result = list(polygonize(union))
 
-        # If the result has two polygons, we return them, otherwise we return the original polygons
-        if len(result) == 2:
-            return result[0].exterior, result[1].exterior
-        else:
-            return linestring1, linestring2
+        # polygonize doesn't keep the input order, so match each piece to its layer
+        new1 = next(g for g in result if poly1.contains(g.representative_point()))
+        new2 = next(g for g in result if poly2.contains(g.representative_point()))
+        return new1, new2
+
+    def get_layer_by_id(self, Id:str,
+        scenario_index: int | None = None,
+        stage_index: int | None = None) -> PersistableSoilLayer:
+        """
+        Returns a PersistableSoilLayer object based on id.
+        """
+
+        scenario_index = self.get_scenario_index(scenario_index)
+        stage_index = self.get_stage_index(stage_index)
+
+        soil_layers = self._get_soil_layers(scenario_index, stage_index)
+        for x in soil_layers.SoilLayers:
+            if x.LayerId==str(Id): # resolve inconsistency of add_layer()
+                return x
+
+    def get_layer_values_by_id(self, Id:str,
+        scenario_index: int | None = None,
+        stage_index: int | None = None) -> tuple[PersistableSoil, PersistableLayer]:
+        """
+        Returns a [PersistableSoil, PersistableLayer] based on id.
+        """
+
+        scenario_index = self.get_scenario_index(scenario_index)
+        stage_index = self.get_stage_index(stage_index)
+
+        soil_layers = self._get_soil_layers(scenario_index, stage_index)
+        for x in soil_layers.SoilLayers:
+            if x.LayerId==str(Id): # resolve inconsistency of add_layer()
+                soil = self.get_soil_by_id(x.SoilId)
+                layer = self._get_geometry(scenario_index, stage_index).get_layer(Id)
+                return soil, layer            
+
+    def get_soil_by_id(self, Id:str) -> PersistableSoil:
+        """
+        Returns a PersistableSoil object based on id.
+        """
+        
+        for x in self.soils.Soils:
+            if x.Id==Id:
+                return x
 
     def add_layer_and_connect_points(
-        self, current_layers: list[PersistableLayer], new_layer: PersistableLayer
-    ):
-        """Adds a new layer to the list of layers and connects the points of the new layer to the existing layers."""
+        self, current_layers: list[PersistableLayer], new_layer: PersistableLayer,
+        scenario_index: int | None = None,
+        stage_index: int | None = None,    
+        ) -> list:
+        """
+        Adds a new layer or elevation to the list of layers, connects the
+        intersection points of the new layer with previous layer to both 
+        the new and the existing layers and handles intersections with pre-existing layers as per manual:
+        "Be aware that drawing a shape through an existing layer 
+        replaces the lines of that layer (and thus may split the layer)."
+        [User manual 2025.01, June 2025, p27].
+
+        Returns:
+            list[str]: id of the added layer. In case the new layer affects other layers
+            (splitting or overwriting) also the ids of added or removed layers. Ids have a 
+            "-"prefix for layers that should be removed due to 100%+ overlap.   
+        """
 
         current_layers.append(new_layer)
+        p2 = self.to_shapely_polygon(new_layer.Points)
+
+        new_layer_Ids = []
+
+        # copy array before modyfing it inside loop
+        layers2loop = copy.copy(current_layers)
 
         # Check if the new layer intersects with any of the existing layers
-        for layer in current_layers:
-            if layer != new_layer and self.dstability_points_to_shapely_polygon(
-                layer.Points
-            ).exterior.intersects(
-                self.dstability_points_to_shapely_polygon(new_layer.Points).exterior
-            ):
-                # If it does, connect the layers
-                linestring1, linestring2 = self.connect_layers(layer, new_layer)
+        for _, layer in enumerate(layers2loop):
 
-                # Update the points of the layers
-                current_layers[current_layers.index(layer)].Points = (
-                    self.to_dstability_points(linestring1)
-                )
-                current_layers[current_layers.index(new_layer)].Points = (
-                    self.to_dstability_points(linestring2)
-                )
+            if layer != new_layer:
 
-    def to_shapely_linestring(self, points: list[PersistablePoint]) -> LineString:
-        converted_points = [(p.X, p.Z) for p in points]
-        converted_points.append(converted_points[0])
-        return LineString(converted_points)
+                p1 = self.to_shapely_polygon(layer.Points)
 
-    def dstability_points_to_shapely_polygon(
-        self, points: list[PersistablePoint]
-    ) -> Polygon:
-        return Polygon([(p.X, p.Z) for p in points])
+                # https://pythongis.org/part2/chapter-06/nb/05-spatial-queries.html
+                covers = p2.covers(p1)
+                intersects = p1.exterior.intersects(p2.exterior)
+                crosses = p1.exterior.crosses(p2.exterior)
+                overlaps = p1.overlaps(p2)
+                contains = p1.contains(p2)
 
-    def geolib_points_to_shapely_polygon(self, points: list[Point]) -> Polygon:
-        return Polygon([(p.x, p.z) for p in points])
+                if covers: # register id as negative to enlist for removal
+                    new_layer_Ids.append(-1 * int(layer.Id))
+                    logging.info(f'layers enlisted for removal: {new_layer_Ids}')
+
+                elif intersects and (crosses or overlaps or contains):
+
+                    # Keep full new_layer and remove any overlap from existing layer                 
+
+                    newp2 = p1.difference(p2)
+
+                    current_layers[current_layers.index(new_layer)].Points = (
+                        self.to_dstability_points(set_precision(make_valid(p2, method='structure'), PRECISION))
+                    )
+
+                    if newp2.geom_type in ['Polygon','LinearRing']:
+
+                        current_layers[current_layers.index(layer)].Points = (
+                            self.to_dstability_points(set_precision(make_valid(newp2, method='structure'), PRECISION))
+                        )
+                        current_layers[current_layers.index(layer)].Notes += f" | split by layer '{new_layer.Label}'"
+
+                    else:
+
+                        # add splitted layers as new with same properties
+                        Layer = self.get_layer_by_id(layer.Id, scenario_index, stage_index)
+                        SoilCode = self.get_soil_by_id(Layer.SoilId).Code
+                        Label = current_layers[current_layers.index(layer)].Label or ""
+                        Notes = current_layers[current_layers.index(layer)].Notes or ""
+
+                        Points = []
+                        for geom in newp2.geoms:
+                            pts = self.to_dstability_points(
+                                set_precision(
+                                    make_valid(geom, method='structure'), PRECISION))
+                            if len(pts) > 2:
+                                Points.append(pts)
+
+                        current_layers[current_layers.index(layer)].Points = Points[0]
+                        current_layers[current_layers.index(layer)].Notes = Notes + f" | partitioned by layer '{new_layer.Label}'"
+
+                        for pts in Points[1:]:
+                            points = [Point(x=P.X, z=P.Z) for P in pts]
+                            new_layer_Ids.append(self.add_layer(points,
+                                        SoilCode, 
+                                        Label + f"'",
+                                        Notes + f" | partitioned by layer '{new_layer.Label}'")
+                                        )
+
+        # add new joint boundary points generated by adding/splitting layers
+        for _, layer in enumerate(current_layers):
+
+            if layer != new_layer:
+
+                p1 = self.to_shapely_polygon(layer.Points)
+
+                if dwithin(p1, p2, PRECISION):
+            
+                    # If it does, connect the layers
+                    linestring1, linestring2 = self.connect_layers(layer, new_layer)
+
+                    # Update the points of the layers
+                    current_layers[current_layers.index(layer)].Points = (
+                        self.to_dstability_points(linestring1)
+                    )
+                    current_layers[current_layers.index(new_layer)].Points = (
+                        self.to_dstability_points(linestring2)
+                    )
+
+        return new_layer_Ids
+
+    def to_shapely_linestring(
+            self, points: list[Point] |  list[PersistablePoint]
+            ) -> LineString:
+        "Turns list of D-Stability (Persistable)Points into closed shapely LineString"
+        if isinstance(points[0],PersistablePoint):
+            points = [(p.X, p.Z) for p in points]
+        elif isinstance(points[0],Point):
+            points = [(p.x, p.z) for p in points]
+        return LineString(points)
+
+    def to_shapely_polygon(
+            self, points: list[Point] |  list[PersistablePoint]
+            ) -> Polygon:
+        "Turns list of D-Stability (Persistable)Points into closed shapely Polygon"
+        if isinstance(points[0],PersistablePoint):
+            points = [(p.X, p.Z) for p in points]
+        elif isinstance(points[0],Point):
+            points = [(p.x, p.z) for p in points]
+        if points[0] != points[-1]:
+            points.append(points[0]) # close polygon
+        return Polygon(points)
 
     def to_dstability_points(
         self, shapely_object: LineString | Polygon
     ) -> list[PersistablePoint]:
+        "Turns shapely Polygon or LineString into list of D-Stability points"
+
+        # handle type and check validity: no multipolygons
         if isinstance(shapely_object, LineString):
             coords = shapely_object.coords
         elif isinstance(shapely_object, Polygon):
             coords = shapely_object.exterior.coords
         else:
-            raise ValueError(
-                "shapely_object must be a LineString or Polygon, not {}".format(
-                    type(shapely_object)
-                )
-            )
+
+            # If we throw an error and break a workflow anyway,
+            # we might as well help the user by plotting the exact issue at hand.
+            msg = f"shapely_object must be a LineString or Polygon, not {type(shapely_object)}"
+            fig, ax = plt.subplots(1, 1, figsize=(12,12));
+            i = -1
+            for geom in shapely_object.geoms:
+                i+=1
+                ax.plot(geom.exterior.coords.xy[0],
+                        geom.exterior.coords.xy[1], '.-',label=f'MultiPolygon #{i}')
+            ax.set_title(msg)
+            ax.grid()
+            ax.legend()
+            logging.error(msg)
+            logging.error(shapely_object.geoms)
+            raise ValueError(msg)
 
         persistable_points = [PersistablePoint(X=p[0], Z=p[1]) for p in list(coords)]
 
@@ -632,8 +834,9 @@ class DStabilityModel(BaseModel):
         ]
 
         # Remove last point if it is the same as the first
-        if persistable_points[0] == persistable_points[-1]:
-            persistable_points.pop(-1)
+        if len(persistable_points) > 1:
+            if persistable_points[0] == persistable_points[-1]:
+                persistable_points.pop(-1)
 
         return persistable_points
 
