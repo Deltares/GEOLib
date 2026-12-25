@@ -570,6 +570,7 @@ class DStabilityModel(BaseModel):
 
         The aquifer layers in the waternet creator settings are cleared if they refer to the layer.
         The other layers are not changed, so the space of the removed layer stays empty.
+        Existing calculation results are not removed.
 
         Args:
             layer_id (int): id of the layer to remove
@@ -577,6 +578,7 @@ class DStabilityModel(BaseModel):
             stage_index (int | None): stage to remove from, defaults to the current stage
 
         Raises:
+            IndexError: When the scenario or stage does not exist.
             ValueError: When the layer does not exist in the given stage. The model is not changed.
         """
         scenario_index = self.get_scenario_index(scenario_index)
@@ -599,15 +601,17 @@ class DStabilityModel(BaseModel):
         loads = self._get_loads(scenario_index, stage_index)
         loads.LayerLoads = [
             layer_load
-            for layer_load in loads.LayerLoads
+            for layer_load in loads.LayerLoads or []
             if layer_load.LayerId != removed_id
         ]
         for load in (
             *loads.LayerLoads,
-            *loads.LineLoads,
-            *loads.UniformLoads,
+            *(loads.LineLoads or []),
+            *(loads.UniformLoads or []),
             loads.Earthquake,
         ):
+            if load is None or load.Consolidations is None:
+                continue
             load.Consolidations = [
                 consolidation
                 for consolidation in load.Consolidations
@@ -634,7 +638,7 @@ class DStabilityModel(BaseModel):
             if decorations.Id == stage.DecorationsId:
                 decorations.Elevations = [
                     elevation
-                    for elevation in decorations.Elevations
+                    for elevation in decorations.Elevations or []
                     if elevation.AddedLayerId != removed_id
                 ]
 
@@ -653,7 +657,7 @@ class DStabilityModel(BaseModel):
         state_correlations = self._get_state_correlations(scenario_index, stage_index)
 
         remaining_correlations = []
-        for correlation in state_correlations.StateCorrelations:
+        for correlation in state_correlations.StateCorrelations or []:
             remaining_ids = [
                 state_id
                 for state_id in correlation.CorrelatedStateIds
