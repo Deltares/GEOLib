@@ -244,6 +244,7 @@ class DGeoFlowModel(BaseModel):
         Remove a layer, its connection to a soil and its mesh properties from the model.
 
         The other layers are not changed, so the space of the removed layer stays empty.
+        Existing calculation results are not removed.
 
         Args:
             layer_id (int): id of the layer to remove
