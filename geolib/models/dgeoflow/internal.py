@@ -550,7 +550,7 @@ class PersistableStage(DGeoFlowBaseModelStructure):
 
 
 class ErosionDirectionEnum(Enum):
-    LEFT_TO_RIGHT = ("LeftToRight",)
+    LEFT_TO_RIGHT = "LeftToRight"
     RIGHT_TO_LEFT = "RightToLeft"
 
 
