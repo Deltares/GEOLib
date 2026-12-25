@@ -143,6 +143,24 @@ class TestDStabilityRemoveLayer:
         assert settings.AquiferLayerId is None
 
     @pytest.mark.unittest
+    def test_optional_fields_can_be_none(self, model):
+        layer_ids = get_layer_ids(model)
+        loads = model._get_loads(0, 0)
+        loads.LayerLoads[1].Consolidations = None
+        loads.LineLoads = None
+        loads.UniformLoads = None
+        loads.Earthquake = None
+        model.datastructure.decorations[0].Elevations = None
+        model._get_state_correlations(0, 0).StateCorrelations = None
+
+        model.remove_layer(layer_ids[0])
+        assert str(layer_ids[0]) not in get_layer_references(model)
+
+        loads.LayerLoads = None
+        model.remove_layer(layer_ids[1])
+        assert get_layer_references(model) == {str(layer_ids[2])}
+
+    @pytest.mark.unittest
     def test_unknown_layer_raises_and_keeps_model(self, model):
         before = model.datastructure.model_dump_json()
 
