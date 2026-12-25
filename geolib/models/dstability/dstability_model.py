@@ -551,6 +551,122 @@ class DStabilityModel(BaseModel):
         soil_layers.add_soillayer(layer_id=new_layer.Id, soil_id=soil.Id)
         return int(new_layer.Id)
 
+    def remove_layer(
+        self,
+        layer_id: int,
+        scenario_index: int | None = None,
+        stage_index: int | None = None,
+    ) -> None:
+        """
+        Remove a layer, and everything in the same stage that refers to it, from the model.
+
+        The following is removed together with the layer:
+
+        - the connection between the layer and its soil
+        - the layer load of the layer, and the consolidation of the layer in all other loads
+        - the state points in the layer, also from the state correlations. A correlation with
+          fewer than two remaining states is removed.
+        - the elevation that added the layer
+
+        The aquifer layers in the waternet creator settings are cleared if they refer to the layer.
+        The other layers are not changed, so the space of the removed layer stays empty.
+
+        Args:
+            layer_id (int): id of the layer to remove
+            scenario_index (int | None): scenario to remove from, defaults to the current scenario
+            stage_index (int | None): stage to remove from, defaults to the current stage
+
+        Raises:
+            ValueError: When the layer does not exist in the given stage. The model is not changed.
+        """
+        scenario_index = self.get_scenario_index(scenario_index)
+        stage_index = self.get_stage_index(stage_index)
+        stage = self.datastructure.scenarios[scenario_index].Stages[stage_index]
+
+        geometry = self._get_geometry(scenario_index, stage_index)
+        layer = geometry.get_layer(layer_id)
+        removed_id = layer.Id
+
+        geometry.Layers.remove(layer)
+
+        soil_layers = self._get_soil_layers(scenario_index, stage_index)
+        soil_layers.SoilLayers = [
+            soil_layer
+            for soil_layer in soil_layers.SoilLayers
+            if soil_layer.LayerId != removed_id
+        ]
+
+        loads = self._get_loads(scenario_index, stage_index)
+        loads.LayerLoads = [
+            layer_load
+            for layer_load in loads.LayerLoads
+            if layer_load.LayerId != removed_id
+        ]
+        for load in (
+            *loads.LayerLoads,
+            *loads.LineLoads,
+            *loads.UniformLoads,
+            loads.Earthquake,
+        ):
+            load.Consolidations = [
+                consolidation
+                for consolidation in load.Consolidations
+                if consolidation.LayerId != removed_id
+            ]
+
+        state = self._get_state(scenario_index, stage_index)
+        removed_state_ids = {
+            state_point.Id
+            for state_point in state.StatePoints
+            if state_point.LayerId == removed_id
+        }
+        if removed_state_ids:
+            state.StatePoints = [
+                state_point
+                for state_point in state.StatePoints
+                if state_point.Id not in removed_state_ids
+            ]
+            self._remove_states_from_correlations(
+                removed_state_ids, scenario_index, stage_index
+            )
+
+        for decorations in self.datastructure.decorations:
+            if decorations.Id == stage.DecorationsId:
+                decorations.Elevations = [
+                    elevation
+                    for elevation in decorations.Elevations
+                    if elevation.AddedLayerId != removed_id
+                ]
+
+        for settings in self.datastructure.waternetcreatorsettings:
+            if settings.Id == stage.WaternetCreatorSettingsId:
+                if settings.AquiferLayerId == removed_id:
+                    settings.AquiferLayerId = None
+                if settings.AquiferInsideAquitardLayerId == removed_id:
+                    settings.AquiferInsideAquitardLayerId = None
+
+    def _remove_states_from_correlations(
+        self, state_ids: set[str], scenario_index: int, stage_index: int
+    ) -> None:
+        """Remove states from the state correlations. Correlations that contained one of the states and
+        have fewer than two states left are removed."""
+        state_correlations = self._get_state_correlations(scenario_index, stage_index)
+
+        remaining_correlations = []
+        for correlation in state_correlations.StateCorrelations:
+            remaining_ids = [
+                state_id
+                for state_id in correlation.CorrelatedStateIds
+                if state_id not in state_ids
+            ]
+            if len(remaining_ids) != len(correlation.CorrelatedStateIds):
+                if len(remaining_ids) < 2:
+                    continue
+                correlation.CorrelatedStateIds = remaining_ids
+            remaining_correlations.append(correlation)
+
+        state_correlations.StateCorrelations = remaining_correlations
+
     def make_points_valid(self, points: list[Point]) -> list[PersistablePoint]:
         valid_points = make_valid(self.geolib_points_to_shapely_polygon(points))
         return self.to_dstability_points(valid_points)
