@@ -392,3 +392,78 @@ class TestDGeoFlowModel:
 
         assert len(dm.scenarios) == 2
         assert len(dm.datastructure.geometries[-1].Layers) == 0
+
+    @pytest.mark.unittest
+    def test_remove_layer(self, tmp_path):
+        # Setup
+        dm = DGeoFlowModel()
+        layer_ids = [
+            dm.add_layer(points, soil)
+            for points, soil in TestUtils._get_standard_layers()
+        ]
+        for layer_id in layer_ids:
+            dm.add_meshproperties(element_size=1, layer_id=layer_id)
+        removed_id = layer_ids.pop(1)
+
+        # Test
+        dm.remove_layer(removed_id)
+
+        # Assert the layer is also gone after writing and reading the model
+        output_file = tmp_path / "removed_layer.flox"
+        dm.serialize(output_file)
+        parsed_model = DGeoFlowModel()
+        parsed_model.parse(output_file)
+
+        expected_ids = [str(layer_id) for layer_id in layer_ids]
+        for model in (dm, parsed_model):
+            ds = model.datastructure
+            assert [layer.Id for layer in ds.geometries[0].Layers] == expected_ids
+            assert [
+                layer.LayerId for layer in ds.soillayers[0].SoilLayers
+            ] == expected_ids
+            assert [
+                mesh.LayerId for mesh in ds.mesh_properties[0].MeshProperties
+            ] == expected_ids
+
+    @pytest.mark.unittest
+    def test_remove_layer_from_all_mesh_properties(self):
+        # Setup: the first scenario has three calculations with their own mesh properties
+        dm = DGeoFlowModel()
+        dm.parse(
+            Path(TestUtils.get_local_test_data_dir("dgeoflow/Tutorial_v2026_1.flox"))
+        )
+
+        def count_mesh_properties(layer_id: str) -> int:
+            return sum(
+                mesh.LayerId == layer_id
+                for mesh_property in dm.datastructure.mesh_properties
+                for mesh in mesh_property.MeshProperties
+            )
+
+        removed_id, kept_id = [
+            layer.Id for layer in dm.datastructure.geometries[0].Layers[:2]
+        ]
+        other_scenario = dm.datastructure.geometries[1].model_dump()
+        assert count_mesh_properties(removed_id) == 3
+
+        # Test
+        dm.remove_layer(int(removed_id), scenario_id=0)
+
+        # Assert
+        assert count_mesh_properties(removed_id) == 0
+        assert count_mesh_properties(kept_id) == 3
+        assert dm.datastructure.geometries[1].model_dump() == other_scenario
+
+    @pytest.mark.unittest
+    def test_remove_unknown_layer_raises(self):
+        dm = DGeoFlowModel()
+        for points, soil in TestUtils._get_standard_layers():
+            dm.add_layer(points, soil)
+        before = dm.datastructure.model_dump_json()
+
+        with pytest.raises(ValueError):
+            dm.remove_layer(9999)
+        with pytest.raises(IndexError):
+            dm.remove_layer(1, scenario_id=5)
+
+        assert dm.datastructure.model_dump_json() == before

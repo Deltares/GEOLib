@@ -239,6 +239,47 @@ class DGeoFlowModel(BaseModel):
         )
         return int(persistable_layer.Id)
 
+    def remove_layer(self, layer_id: int, scenario_id: int | None = None) -> None:
+        """
+        Remove a layer, its connection to a soil and its mesh properties from the model.
+
+        The other layers are not changed, so the space of the removed layer stays empty.
+        Existing calculation results are not removed.
+
+        Args:
+            layer_id (int): id of the layer to remove
+            scenario_id (int | None): scenario to remove from, defaults to the current scenario
+
+        Raises:
+            IndexError: When the scenario does not exist.
+            ValueError: When the layer does not exist in the given scenario. The model is not changed.
+        """
+        scenario_id = scenario_id if scenario_id is not None else self.current_scenario
+
+        if not self.datastructure.has_scenario(scenario_id):
+            raise IndexError(f"scenario {scenario_id} is not available")
+
+        geometry = self.datastructure.geometries[scenario_id]
+        layer = geometry.get_layer(layer_id)
+
+        geometry.Layers.remove(layer)
+
+        soil_layers = self.datastructure.soillayers[scenario_id]
+        soil_layers.SoilLayers = [
+            soil_layer
+            for soil_layer in soil_layers.SoilLayers
+            if soil_layer.LayerId != layer.Id
+        ]
+
+        # Every calculation in a scenario can have its own mesh properties. Layer ids are unique
+        # in the model, so the layer can be removed from all of them.
+        for mesh_property in self.datastructure.mesh_properties:
+            mesh_property.MeshProperties = [
+                mesh_properties
+                for mesh_properties in mesh_property.MeshProperties
+                if mesh_properties.LayerId != layer.Id
+            ]
+
     def add_meshproperties(
         self,
         element_size: float = 1.0,
