@@ -8,7 +8,10 @@ from geolib.models.dgeoflow import DGeoFlowModel
 from geolib.models.dgeoflow.internal import (
     BoundaryConditionCollection,
     DGeoFlowStructure,
+    ErosionDirectionEnum,
     ForeignKeys,
+    InternalPipeTrajectory,
+    PersistablePoint,
     ProjectInfo,
 )
 from geolib.models.dstability.utils import children
@@ -117,3 +120,45 @@ class TestDGeoFlowInternal:
         assert '"Created":"17-10-2019"' in json_str
         assert '"Date":"28-11-2019"' in json_str
         assert '"LastModified":"16-03-2026"' in json_str
+
+    @pytest.mark.unittest
+    @pytest.mark.parametrize(
+        "erosion_direction, expected_value",
+        [
+            pytest.param(
+                ErosionDirectionEnum.LEFT_TO_RIGHT, "LeftToRight", id="left to right"
+            ),
+            pytest.param(
+                ErosionDirectionEnum.RIGHT_TO_LEFT, "RightToLeft", id="right to left"
+            ),
+        ],
+    )
+    def test_erosion_direction_survives_serialize_and_parse(
+        self, erosion_direction, expected_value, tmp_path
+    ):
+        # 1. Set up a model with a pipe trajectory
+        dm = DGeoFlowModel()
+        dm.set_pipe_trajectory(
+            pipe_trajectory=InternalPipeTrajectory(
+                Label="Pipe",
+                D70=0.1,
+                ErosionDirection=erosion_direction,
+                ElementSize=1,
+                Points=[PersistablePoint(X=-10, Z=0), PersistablePoint(X=30, Z=0)],
+            )
+        )
+
+        # 2. The direction is stored as a plain string
+        assert erosion_direction.value == expected_value
+
+        # 3. Write the model to file and read it back
+        output_file = tmp_path / "erosion_direction.flox"
+        dm.serialize(output_file)
+        parsed_model = DGeoFlowModel()
+        parsed_model.parse(output_file)
+
+        # 4. Verify the direction is unchanged
+        pipe_trajectory = (
+            parsed_model.datastructure.scenarios[0].Calculations[0].PipeTrajectory
+        )
+        assert pipe_trajectory.ErosionDirection == erosion_direction
